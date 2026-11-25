@@ -1,0 +1,4 @@
+ansible_user: "vagrant"
+# Vagrantfile 中 config.ssh.insert_key = false，直接复用 Vagrant 自带的 insecure 私钥；
+# macOS 上没有 sshpass，用密钥登录才能免交互
+ansible_ssh_private_key_file: "{{ lookup('env', 'HOME') }}/.vagrant.d/insecure_private_key"

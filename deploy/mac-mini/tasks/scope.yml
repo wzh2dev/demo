@@ -1,0 +1,98 @@
+- name: 部署 Weave Scope
+  block:
+    - name: 下载 Weave Scope 清单文件
+      tags: [download]
+      ansible.builtin.get_url:
+        url: https://github.com/weaveworks/scope/releases/download/v{{ scope_version }}/k8s-scope.yaml
+        dest: /cluster/k8s/weave-scope.yaml.in
+      environment:
+        https_proxy: "{{ download_proxy }}"
+
+    - name: 读取 Weave Scope 清单模板
+      ansible.builtin.slurp:
+        src: /cluster/k8s/weave-scope.yaml.in
+      register: scope_template
+
+    - name: 渲染 Weave Scope 清单文件
+      ansible.builtin.copy:
+        dest: /cluster/k8s/weave-scope.yaml
+        content: "{{ scope_template.content | b64decode | replace('cluster.local', cluster_domain) }}"
+
+    - name: 应用 Weave Scope 清单
+      ansible.builtin.command:
+        cmd: >-
+          /cluster/k8s/client/bin/kubectl
+          --kubeconfig=/cluster/k8s/admin.kubeconfig
+          apply -f /cluster/k8s/weave-scope.yaml
+      register: scope_apply_result
+      changed_when: "'unchanged' not in scope_apply_result.stdout"
+
+    - name: 等待 weave-scope-app 就绪
+      ansible.builtin.command: >-
+        /cluster/k8s/client/bin/kubectl --kubeconfig=/cluster/k8s/admin.kubeconfig
+        rollout status deployment/weave-scope-app -n weave --timeout=60s
+      register: scope_app_ready
+      until: scope_app_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: 等待 weave-scope-cluster-agent 就绪
+      ansible.builtin.command: >-
+        /cluster/k8s/client/bin/kubectl --kubeconfig=/cluster/k8s/admin.kubeconfig
+        rollout status deployment/weave-scope-cluster-agent -n weave --timeout=60s
+      register: scope_cluster_ready
+      until: scope_cluster_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: 等待 weave-scope-agent 就绪
+      ansible.builtin.command: >-
+        /cluster/k8s/client/bin/kubectl --kubeconfig=/cluster/k8s/admin.kubeconfig
+        rollout status daemonset/weave-scope-agent -n weave --timeout=60s
+      register: scope_agent_ready
+      until: scope_agent_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+- name: 通过 ingress-nginx 暴露 Scope
+  block:
+    - name: 生成 Scope Ingress 清单
+      ansible.builtin.copy:
+        dest: /cluster/k8s/weave-scope-ingress.yaml
+        content: |
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: weave-scope
+            namespace: weave
+            annotations:
+              nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+              nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+          spec:
+            ingressClassName: nginx
+            tls:
+              - hosts:
+                  - scope.wuzhenhua.com
+            rules:
+              - host: scope.wuzhenhua.com
+                http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: weave-scope-app
+                          port:
+                            number: 80
+
+    - name: 应用 Scope Ingress
+      ansible.builtin.command:
+        cmd: >-
+          /cluster/k8s/client/bin/kubectl
+          --kubeconfig=/cluster/k8s/admin.kubeconfig
+          apply -f /cluster/k8s/weave-scope-ingress.yaml
+      register: scope_ingress_result
+      changed_when: "'unchanged' not in scope_ingress_result.stdout"

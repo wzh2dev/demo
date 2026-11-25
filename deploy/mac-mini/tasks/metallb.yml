@@ -1,0 +1,68 @@
+- name: 部署 MetalLB
+  block:
+    - name: 下载 MetalLB 清单文件
+      tags: [download]
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/metallb/metallb/{{ metallb_version }}/config/manifests/metallb-native.yaml
+        dest: /cluster/k8s/metallb.yaml
+      environment:
+        https_proxy: "{{ download_proxy }}"
+
+    - name: 应用 MetalLB 清单
+      ansible.builtin.command:
+        cmd: >-
+          /cluster/k8s/client/bin/kubectl
+          --kubeconfig=/cluster/k8s/admin.kubeconfig
+          apply -f /cluster/k8s/metallb.yaml
+      register: metallb_apply_result
+      changed_when: "'unchanged' not in metallb_apply_result.stdout"
+
+    - name: 等待 metallb-controller 就绪
+      ansible.builtin.command: >-
+        /cluster/k8s/client/bin/kubectl --kubeconfig=/cluster/k8s/admin.kubeconfig
+        rollout status deployment/controller -n metallb-system --timeout=60s
+      register: metallb_controller_ready
+      until: metallb_controller_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: 等待 metallb-speaker 就绪
+      ansible.builtin.command: >-
+        /cluster/k8s/client/bin/kubectl --kubeconfig=/cluster/k8s/admin.kubeconfig
+        rollout status daemonset/speaker -n metallb-system --timeout=60s
+      register: metallb_speaker_ready
+      until: metallb_speaker_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+- name: 配置 MetalLB 地址池
+  block:
+    - name: 生成地址池与 L2 通告清单
+      ansible.builtin.copy:
+        dest: /cluster/k8s/metallb-config.yaml
+        content: |
+          apiVersion: metallb.io/v1beta1
+          kind: IPAddressPool
+          metadata:
+            name: default-pool
+            namespace: metallb-system
+          spec:
+            addresses:
+              - {{ metallb_address_pool }}
+          ---
+          apiVersion: metallb.io/v1beta1
+          kind: L2Advertisement
+          metadata:
+            name: default
+            namespace: metallb-system
+
+    - name: 应用地址池与 L2 通告
+      ansible.builtin.command:
+        cmd: >-
+          /cluster/k8s/client/bin/kubectl
+          --kubeconfig=/cluster/k8s/admin.kubeconfig
+          apply -f /cluster/k8s/metallb-config.yaml
+      register: metallb_config_result
+      changed_when: "'unchanged' not in metallb_config_result.stdout"

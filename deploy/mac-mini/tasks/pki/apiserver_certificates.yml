@@ -1,0 +1,230 @@
+- name: 签发并校验 kube-apiserver server 证书
+  block:
+    - name: 生成各 kube-apiserver 成员的 server 证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/k8s/apiserver-{{ item }}.key 4096
+      args:
+        creates: /data/ca/k8s/apiserver-{{ item }}.key
+      loop: "{{ groups['apiserver'] }}"
+
+    - name: 生成各 kube-apiserver 成员的 server 证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/k8s/apiserver-{{ item }}.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          OU = K8S
+          CN = kube-apiserver-{{ item }}
+      loop: "{{ groups['apiserver'] }}"
+
+    - name: 生成各 kube-apiserver 成员的 server 证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/k8s/apiserver-{{ item }}.cnf
+        -key /data/ca/k8s/apiserver-{{ item }}.key
+        -out /data/ca/k8s/apiserver-{{ item }}.csr
+        -sha256
+      args:
+        creates: /data/ca/k8s/apiserver-{{ item }}.csr
+      loop: "{{ groups['apiserver'] }}"
+
+    - name: 生成各 kube-apiserver 成员的 server 证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/k8s/apiserver-{{ item }}.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = serverAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+          subjectAltName         = @alt_names
+
+          [ alt_names ]
+          DNS.1 = localhost
+          DNS.2 = wuzhenhua.com
+          DNS.3 = xueyingying.com
+          DNS.4 = {{ item }}
+          DNS.5 = {{ item }}.{{ cluster_domain }}
+          DNS.6 = kubernetes
+          DNS.7 = kubernetes.default
+          DNS.8 = kubernetes.default.svc
+          DNS.9 = kubernetes.default.svc.{{ cluster_domain }}
+          IP.1  = 127.0.0.1
+          IP.2  = {{ hostvars[item].ansible_host }}
+          IP.3  = {{ kubernetes_service_ip }}
+          IP.4  = {{ keepalived_vip }}
+      loop: "{{ groups['apiserver'] }}"
+
+    - name: 使用 k8s 中间 CA 签发各 kube-apiserver 成员的 server 证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/k8s/k8s_ca.cnf
+        -extfile /data/ca/k8s/apiserver-{{ item }}.ext
+        -extensions v3_req
+        -cert /data/ca/k8s/k8s.crt
+        -keyfile /data/ca/k8s/k8s.key
+        -in /data/ca/k8s/apiserver-{{ item }}.csr
+        -out /data/ca/k8s/apiserver-{{ item }}.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/k8s/apiserver-{{ item }}.crt
+      loop: "{{ groups['apiserver'] }}"
+
+    - name: 校验各 kube-apiserver 成员的 server 证书
+      ansible.builtin.command: >
+        openssl verify
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/k8s/k8s.crt
+        /data/ca/k8s/apiserver-{{ item }}.crt
+      changed_when: false
+      loop: "{{ groups['apiserver'] }}"
+
+- name: 签发并校验 kube-apiserver 访问 kubelet 的客户端证书
+  block:
+    - name: 生成 kube-apiserver 访问 kubelet 的客户端证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/k8s/apiserver-kubelet-client.key 4096
+      args:
+        creates: /data/ca/k8s/apiserver-kubelet-client.key
+
+    - name: 写入 kube-apiserver 访问 kubelet 的客户端证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/k8s/apiserver-kubelet-client.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = system:masters
+          OU = K8S
+          CN = kube-apiserver-kubelet-client
+
+    - name: 生成 kube-apiserver 访问 kubelet 的客户端证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/k8s/apiserver-kubelet-client.cnf
+        -key /data/ca/k8s/apiserver-kubelet-client.key
+        -out /data/ca/k8s/apiserver-kubelet-client.csr
+        -sha256
+      args:
+        creates: /data/ca/k8s/apiserver-kubelet-client.csr
+
+    - name: 写入 kube-apiserver 访问 kubelet 的客户端证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/k8s/apiserver-kubelet-client.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = clientAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+
+    - name: 使用 k8s 中间 CA 签发 kube-apiserver 访问 kubelet 的客户端证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/k8s/k8s_ca.cnf
+        -extfile /data/ca/k8s/apiserver-kubelet-client.ext
+        -extensions v3_req
+        -cert /data/ca/k8s/k8s.crt
+        -keyfile /data/ca/k8s/k8s.key
+        -in /data/ca/k8s/apiserver-kubelet-client.csr
+        -out /data/ca/k8s/apiserver-kubelet-client.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/k8s/apiserver-kubelet-client.crt
+
+    - name: 校验 kube-apiserver 访问 kubelet 的客户端证书
+      ansible.builtin.command: >
+        openssl verify
+        -purpose sslclient
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/k8s/k8s.crt
+        /data/ca/k8s/apiserver-kubelet-client.crt
+      changed_when: false
+
+- name: 签发并校验 apiserver 健康检查客户端证书
+  block:
+    - name: 生成 apiserver 健康检查客户端证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/k8s/apiserver-healthz-client.key 4096
+      args:
+        creates: /data/ca/k8s/apiserver-healthz-client.key
+
+    - name: 写入 apiserver 健康检查客户端证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/k8s/apiserver-healthz-client.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          OU = K8S
+          CN = apiserver-healthz
+
+    - name: 生成 apiserver 健康检查客户端证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/k8s/apiserver-healthz-client.cnf
+        -key /data/ca/k8s/apiserver-healthz-client.key
+        -out /data/ca/k8s/apiserver-healthz-client.csr
+        -sha256
+      args:
+        creates: /data/ca/k8s/apiserver-healthz-client.csr
+
+    - name: 写入 apiserver 健康检查客户端证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/k8s/apiserver-healthz-client.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = clientAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+
+    - name: 使用 k8s 中间 CA 签发 apiserver 健康检查客户端证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/k8s/k8s_ca.cnf
+        -extfile /data/ca/k8s/apiserver-healthz-client.ext
+        -extensions v3_req
+        -cert /data/ca/k8s/k8s.crt
+        -keyfile /data/ca/k8s/k8s.key
+        -in /data/ca/k8s/apiserver-healthz-client.csr
+        -out /data/ca/k8s/apiserver-healthz-client.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/k8s/apiserver-healthz-client.crt
+
+    - name: 校验 apiserver 健康检查客户端证书
+      ansible.builtin.command: >
+        openssl verify
+        -purpose sslclient
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/k8s/k8s.crt
+        /data/ca/k8s/apiserver-healthz-client.crt
+      changed_when: false

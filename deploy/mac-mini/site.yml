@@ -1,0 +1,25 @@
+- ansible.builtin.import_playbook: playbooks/01_base.yml
+
+- ansible.builtin.import_playbook: playbooks/02_pki.yml
+
+- ansible.builtin.import_playbook: playbooks/04_containerd.yml
+
+- ansible.builtin.import_playbook: playbooks/06_keepalived.yml
+
+- ansible.builtin.import_playbook: playbooks/07_k8s.yml
+
+- ansible.builtin.import_playbook: playbooks/08_calico.yml
+
+- ansible.builtin.import_playbook: playbooks/09_coredns.yml
+
+- ansible.builtin.import_playbook: playbooks/10_metrics_server.yml
+
+- ansible.builtin.import_playbook: playbooks/11_metallb.yml
+
+- ansible.builtin.import_playbook: playbooks/12_ingress.yml
+
+- ansible.builtin.import_playbook: playbooks/13_dashboard.yml
+
+- ansible.builtin.import_playbook: playbooks/14_helm.yml
+
+- ansible.builtin.import_playbook: playbooks/15_scope.yml

@@ -1,0 +1,6 @@
+- name: 生成 admin kubeconfig
+  block:
+    - name: 生成 admin kubeconfig
+      ansible.builtin.copy:
+        src: "{{ inventory_dir }}/files/admin.kubeconfig"
+        dest: /cluster/k8s/admin.kubeconfig

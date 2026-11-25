@@ -1,0 +1,28 @@
+- name: 部署 ingress-nginx
+  block:
+    - name: 下载 ingress-nginx 清单文件
+      tags: [download]
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-{{ ingress_nginx_version }}/deploy/static/provider/cloud/deploy.yaml
+        dest: /cluster/k8s/ingress-nginx.yaml
+      environment:
+        https_proxy: "{{ download_proxy }}"
+
+    - name: 应用 ingress-nginx 清单
+      ansible.builtin.command:
+        cmd: >-
+          /cluster/k8s/client/bin/kubectl
+          --kubeconfig=/cluster/k8s/admin.kubeconfig
+          apply -f /cluster/k8s/ingress-nginx.yaml
+      register: ingress_nginx_apply_result
+      changed_when: "'unchanged' not in ingress_nginx_apply_result.stdout"
+
+    - name: 等待 ingress-nginx-controller 就绪
+      ansible.builtin.command: >-
+        /cluster/k8s/client/bin/kubectl --kubeconfig=/cluster/k8s/admin.kubeconfig
+        rollout status deployment/ingress-nginx-controller -n ingress-nginx --timeout=60s
+      register: ingress_nginx_controller_ready
+      until: ingress_nginx_controller_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false

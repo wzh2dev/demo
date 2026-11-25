@@ -1,0 +1,6 @@
+- name: 部署 MetalLB
+  hosts: localhost
+  become: false
+  tags: [metallb]
+  tasks:
+    - ansible.builtin.import_tasks: ../tasks/metallb.yml
