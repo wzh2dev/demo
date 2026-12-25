@@ -1,3 +1,0 @@
-ansible_user: "ubuntu"
-ansible_password: "ubuntu"
-ansible_become_password: "ubuntu"

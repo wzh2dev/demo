@@ -5,30 +5,23 @@ Vagrant.configure("2") do |config|
   config.vm.box = "centos/7"
   config.vm.box_version = "2004.01"
   config.vm.box_check_update = false
+  config.vm.provider "vmware_desktop" do |v|
+    v.vmx["numvcpus"] = "2"
+    v.vmx["memsize"] = "4096"
+  end
   config.ssh.insert_key = false
-  config.vm.synced_folder ".", "/vagrant", disabled: true
-
-  bridge = "en0"
+  config.vm.synced_folder "/cluster", "/cluster"
 
   nodes = {
-    "node1" => { ip: "10.0.0.101", memory: 4096, cpus: 2 },
-    "node2" => { ip: "10.0.0.102", memory: 4096, cpus: 2 },
-    "node3" => { ip: "10.0.0.103", memory: 4096, cpus: 2 },
+    "node1" => "10.0.0.101",
+    "node2" => "10.0.0.102",
+    "node3" => "10.0.0.103",
   }
 
-  nodes.each do |name, opts|
+  nodes.each do |name, ip|
     config.vm.define name do |node|
       node.vm.hostname = name
-      node.vm.network "public_network", ip: opts[:ip], netmask: "255.255.255.0", bridge: bridge
-      node.vm.provider "vmware_desktop" do |v|
-        v.vmx["numvcpus"] = opts[:cpus].to_s
-        v.vmx["memsize"] = opts[:memory].to_s
-      end
+      node.vm.network "public_network", ip: ip, netmask: "255.255.255.0", bridge: "en0"
     end
   end
-
-  config.vm.provision "shell", inline: <<-'SHELL'
-    sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
-    systemctl restart sshd 2>/dev/null
-  SHELL
 end

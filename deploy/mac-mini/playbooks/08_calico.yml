@@ -1,6 +1,0 @@
-- name: 部署 Calico
-  hosts: localhost
-  become: false
-  tags: [calico]
-  tasks:
-    - ansible.builtin.import_tasks: ../tasks/calico.yml

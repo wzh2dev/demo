@@ -1,6 +1,0 @@
-- name: 安装 helm
-  hosts: localhost
-  become: false
-  tags: [helm]
-  tasks:
-    - ansible.builtin.import_tasks: ../tasks/helm.yml

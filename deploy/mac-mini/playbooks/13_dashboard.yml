@@ -1,6 +1,0 @@
-- name: 部署 Kubernetes Dashboard
-  hosts: localhost
-  become: false
-  tags: [dashboard]
-  tasks:
-    - ansible.builtin.import_tasks: ../tasks/dashboard.yml
