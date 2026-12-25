@@ -63,6 +63,13 @@
         "--preset",
         "substrate"
       ]
+    },
+    "rea-agents": {
+      "command": "npx",
+      "args": [
+        "rea-agents",
+        "mcp"
+      ]
     }
   },
   "_openlore": {
