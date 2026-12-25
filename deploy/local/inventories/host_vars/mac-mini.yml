@@ -1,0 +1,5 @@
+ansible_host: xueyingying.com
+ansible_port: 5999
+ansible_user: xiaowu
+ansible_password: "521521"
+ansible_python_interpreter: "/cluster/uv/python3.14"

@@ -1,7 +1,0 @@
-- name: 部署 mgr
-  hosts: mgrs
-  become: true
-  tags: [mgr]
-  tasks:
-    - name: 初始化 mgr
-      ansible.builtin.import_tasks: ../tasks/mgr.yml

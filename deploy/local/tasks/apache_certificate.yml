@@ -1,0 +1,84 @@
+- name: 签发并校验 Apache 服务器证书
+  block:
+    - name: 创建 Apache 证书工作目录
+      ansible.builtin.file:
+        path: /data/ca/apache
+        state: directory
+
+    - name: 生成 Apache 服务器证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/apache/apache.key 4096
+      args:
+        creates: /data/ca/apache/apache.key
+
+    - name: 写入 Apache 服务器证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/apache/apache.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = apache
+
+    - name: 生成 Apache 服务器证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/apache/apache.cnf
+        -key /data/ca/apache/apache.key
+        -out /data/ca/apache/apache.csr
+        -sha256
+      args:
+        creates: /data/ca/apache/apache.csr
+
+    - name: 写入 Apache 服务器证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/apache/apache.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = serverAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+          subjectAltName         = @alt_names
+
+          [ alt_names ]
+          DNS.1 = localhost
+          DNS.2 = mac-mini.local
+          DNS.3 = *.wuzhenhua.com
+          DNS.4 = wuzhenhua.com
+          DNS.5 = *.xueyingying.com
+          DNS.6 = xueyingying.com
+          IP.1  = 127.0.0.1
+          IP.2  = 192.168.1.2
+          IP.3  = 10.0.0.2
+
+    - name: 使用根 CA 签发 Apache 服务器证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/root/root_ca.cnf
+        -extfile /data/ca/apache/apache.ext
+        -extensions v3_req
+        -cert /data/ca/root/root.crt
+        -keyfile /data/ca/root/root.key
+        -passin pass:root
+        -in /data/ca/apache/apache.csr
+        -out /data/ca/apache/apache.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/apache/apache.crt
+
+    - name: 校验 Apache 服务器证书
+      ansible.builtin.command: >
+        openssl verify
+        -CAfile /data/ca/root/root.crt
+        /data/ca/apache/apache.crt
+      changed_when: false

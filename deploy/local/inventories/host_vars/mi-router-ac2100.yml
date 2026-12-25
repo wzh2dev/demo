@@ -1,0 +1,4 @@
+ansible_host: xueyingying.com
+ansible_port: 23
+ansible_user: root
+ansible_password: "Cs20121221."

@@ -1,0 +1,300 @@
+- name: 签发并校验 etcd server 证书
+  block:
+    - name: 生成 etcd server 证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/etcd/server.key 4096
+      args:
+        creates: /data/ca/etcd/server.key
+
+    - name: 写入 etcd server 证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/server.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = etcd-server
+
+    - name: 生成 etcd server 证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/etcd/server.cnf
+        -key /data/ca/etcd/server.key
+        -out /data/ca/etcd/server.csr
+        -sha256
+      args:
+        creates: /data/ca/etcd/server.csr
+
+    - name: 写入 etcd server 证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/server.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = serverAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+          subjectAltName         = @alt_names
+
+          [ alt_names ]
+          DNS.1 = localhost
+          DNS.2 = mac-mini
+          DNS.3 = mac-mini.local
+          DNS.4 = mac-mini.wuzhenhua.com
+          DNS.5 = wuzhenhua.com
+          IP.1  = 127.0.0.1
+          IP.2  = 192.168.1.2
+          IP.3  = 10.0.0.2
+
+    - name: 使用 etcd 中间 CA 签发 etcd server 证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/etcd/etcd_ca.cnf
+        -extfile /data/ca/etcd/server.ext
+        -extensions v3_req
+        -cert /data/ca/etcd/etcd.crt
+        -keyfile /data/ca/etcd/etcd.key
+        -passin pass:etcd
+        -in /data/ca/etcd/server.csr
+        -out /data/ca/etcd/server.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/etcd/server.crt
+
+    - name: 校验 etcd server 证书
+      ansible.builtin.command: >
+        openssl verify
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/etcd/etcd.crt
+        /data/ca/etcd/server.crt
+      changed_when: false
+
+- name: 签发并校验 etcd peer 证书
+  block:
+    - name: 生成 etcd peer 证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/etcd/peer.key 4096
+      args:
+        creates: /data/ca/etcd/peer.key
+
+    - name: 写入 etcd peer 证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/peer.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = etcd-peer
+
+    - name: 生成 etcd peer 证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/etcd/peer.cnf
+        -key /data/ca/etcd/peer.key
+        -out /data/ca/etcd/peer.csr
+        -sha256
+      args:
+        creates: /data/ca/etcd/peer.csr
+
+    - name: 写入 etcd peer 证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/peer.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = serverAuth, clientAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+          subjectAltName         = @alt_names
+
+          [ alt_names ]
+          DNS.1 = localhost
+          DNS.2 = mac-mini
+          DNS.3 = mac-mini.local
+          DNS.4 = mac-mini.wuzhenhua.com
+          DNS.6 = xueyingying.com
+          DNS.5 = wuzhenhua.com
+          IP.1  = 127.0.0.1
+          IP.2  = 192.168.1.2
+          IP.3  = 10.0.0.2
+
+    - name: 使用 etcd 中间 CA 签发 etcd peer 证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/etcd/etcd_ca.cnf
+        -extfile /data/ca/etcd/peer.ext
+        -extensions v3_req
+        -cert /data/ca/etcd/etcd.crt
+        -keyfile /data/ca/etcd/etcd.key
+        -passin pass:etcd
+        -in /data/ca/etcd/peer.csr
+        -out /data/ca/etcd/peer.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/etcd/peer.crt
+
+    - name: 校验 etcd peer 证书
+      ansible.builtin.command: >
+        openssl verify
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/etcd/etcd.crt
+        /data/ca/etcd/peer.crt
+      changed_when: false
+
+- name: 签发并校验 etcd 共享客户端证书
+  block:
+    - name: 生成 etcd 共享客户端证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/etcd/client.key 4096
+      args:
+        creates: /data/ca/etcd/client.key
+
+    - name: 写入 etcd 共享客户端证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/client.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = etcd-client
+
+    - name: 生成 etcd 共享客户端证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/etcd/client.cnf
+        -key /data/ca/etcd/client.key
+        -out /data/ca/etcd/client.csr
+        -sha256
+      args:
+        creates: /data/ca/etcd/client.csr
+
+    - name: 写入 etcd 共享客户端证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/client.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = clientAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+
+    - name: 使用 etcd 中间 CA 签发etcd 共享客户端证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/etcd/etcd_ca.cnf
+        -extfile /data/ca/etcd/client.ext
+        -extensions v3_req
+        -cert /data/ca/etcd/etcd.crt
+        -keyfile /data/ca/etcd/etcd.key
+        -passin pass:etcd
+        -in /data/ca/etcd/client.csr
+        -out /data/ca/etcd/client.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/etcd/client.crt
+
+    - name: 校验 etcd 共享客户端证书
+      ansible.builtin.command: >
+        openssl verify
+        -purpose sslclient
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/etcd/etcd.crt
+        /data/ca/etcd/client.crt
+      changed_when: false
+
+- name: 签发并校验 kube-apiserver 访问 etcd 的客户端证书
+  block:
+    - name: 生成 kube-apiserver 访问 etcd 的客户端证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/etcd/apiserver-etcd-client.key 4096
+      args:
+        creates: /data/ca/etcd/apiserver-etcd-client.key
+
+    - name: 写入 kube-apiserver 访问 etcd 的客户端证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/apiserver-etcd-client.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = kube-apiserver-etcd-client
+
+    - name: 生成 kube-apiserver 访问 etcd 的客户端证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/etcd/apiserver-etcd-client.cnf
+        -key /data/ca/etcd/apiserver-etcd-client.key
+        -out /data/ca/etcd/apiserver-etcd-client.csr
+        -sha256
+      args:
+        creates: /data/ca/etcd/apiserver-etcd-client.csr
+
+    - name: 写入 kube-apiserver 访问 etcd 的客户端证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/etcd/apiserver-etcd-client.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = clientAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+
+    - name: 使用 etcd 中间 CA 签发 kube-apiserver 访问 etcd 的客户端证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/etcd/etcd_ca.cnf
+        -extfile /data/ca/etcd/apiserver-etcd-client.ext
+        -extensions v3_req
+        -cert /data/ca/etcd/etcd.crt
+        -keyfile /data/ca/etcd/etcd.key
+        -passin pass:etcd
+        -in /data/ca/etcd/apiserver-etcd-client.csr
+        -out /data/ca/etcd/apiserver-etcd-client.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/etcd/apiserver-etcd-client.crt
+
+    - name: 校验 kube-apiserver 访问 etcd 的客户端证书
+      ansible.builtin.command: >
+        openssl verify
+        -purpose sslclient
+        -CAfile /data/ca/root/root.crt
+        -untrusted /data/ca/etcd/etcd.crt
+        /data/ca/etcd/apiserver-etcd-client.crt
+      changed_when: false

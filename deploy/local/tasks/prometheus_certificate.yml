@@ -1,0 +1,165 @@
+- name: 签发并校验 Prometheus 服务器证书
+  block:
+    - name: 创建 Prometheus 证书工作目录
+      ansible.builtin.file:
+        path: /data/ca/prometheus
+        state: directory
+
+    - name: 生成 Prometheus 服务器证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/prometheus/prometheus.key 4096
+      args:
+        creates: /data/ca/prometheus/prometheus.key
+
+    - name: 写入 Prometheus 服务器证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/prometheus/prometheus.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = prometheus
+
+    - name: 生成 Prometheus 服务器证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/prometheus/prometheus.cnf
+        -key /data/ca/prometheus/prometheus.key
+        -out /data/ca/prometheus/prometheus.csr
+        -sha256
+      args:
+        creates: /data/ca/prometheus/prometheus.csr
+
+    - name: 写入 Prometheus 服务器证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/prometheus/prometheus.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = serverAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+          subjectAltName         = @alt_names
+
+          [ alt_names ]
+          DNS.1 = localhost
+          DNS.2 = mac-mini
+          DNS.3 = mac-mini.local
+          DNS.4 = mac-mini.wuzhenhua.com
+          DNS.5 = wuzhenhua.com
+          IP.1  = 127.0.0.1
+          IP.2  = 192.168.1.2
+          IP.3  = 10.0.0.2
+
+    - name: 使用根 CA 签发 Prometheus 服务器证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/root/root_ca.cnf
+        -extfile /data/ca/prometheus/prometheus.ext
+        -extensions v3_req
+        -cert /data/ca/root/root.crt
+        -keyfile /data/ca/root/root.key
+        -passin pass:root
+        -in /data/ca/prometheus/prometheus.csr
+        -out /data/ca/prometheus/prometheus.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/prometheus/prometheus.crt
+
+    - name: 校验 Prometheus 服务器证书
+      ansible.builtin.command: >
+        openssl verify
+        -CAfile /data/ca/root/root.crt
+        /data/ca/prometheus/prometheus.crt
+      changed_when: false
+
+- name: 签发并校验 Grafana 访问 Prometheus 的客户端证书
+  block:
+    - name: 创建 Grafana 客户端证书工作目录
+      ansible.builtin.file:
+        path: /data/ca/prometheus
+        state: directory
+
+    - name: 生成 Grafana 客户端证书私钥
+      ansible.builtin.command: openssl genrsa -out /data/ca/prometheus/grafana-prometheus-client.key 4096
+      args:
+        creates: /data/ca/prometheus/grafana-prometheus-client.key
+
+    - name: 设置 Grafana 客户端私钥权限
+      ansible.builtin.file:
+        path: /data/ca/prometheus/grafana-prometheus-client.key
+        mode: "0600"
+
+    - name: 写入 Grafana 客户端证书签名请求配置
+      ansible.builtin.copy:
+        dest: /data/ca/prometheus/grafana-prometheus-client.cnf
+        content: |
+          [ req ]
+          prompt             = no
+          distinguished_name = req_distinguished_name
+
+          [ req_distinguished_name ]
+          C  = CN
+          ST = Jiangsu
+          L  = Nanjing
+          O  = Wuzhenhua
+          CN = grafana-prometheus-client
+
+    - name: 生成 Grafana 客户端证书签名请求
+      ansible.builtin.command: >
+        openssl req -new
+        -config /data/ca/prometheus/grafana-prometheus-client.cnf
+        -key /data/ca/prometheus/grafana-prometheus-client.key
+        -out /data/ca/prometheus/grafana-prometheus-client.csr
+        -sha256
+      args:
+        creates: /data/ca/prometheus/grafana-prometheus-client.csr
+
+    - name: 写入 Grafana 客户端证书扩展配置
+      ansible.builtin.copy:
+        dest: /data/ca/prometheus/grafana-prometheus-client.ext
+        content: |
+          [ v3_req ]
+          basicConstraints       = critical, CA:FALSE
+          keyUsage               = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage       = clientAuth
+          subjectKeyIdentifier   = hash
+          authorityKeyIdentifier = keyid,issuer
+          subjectAltName         = @alt_names
+
+          [ alt_names ]
+          DNS.1 = grafana-prometheus-client
+
+    - name: 使用根 CA 签发 Grafana 客户端证书
+      ansible.builtin.command: >
+        openssl ca
+        -config /data/ca/root/root_ca.cnf
+        -extfile /data/ca/prometheus/grafana-prometheus-client.ext
+        -extensions v3_req
+        -cert /data/ca/root/root.crt
+        -keyfile /data/ca/root/root.key
+        -passin pass:root
+        -in /data/ca/prometheus/grafana-prometheus-client.csr
+        -out /data/ca/prometheus/grafana-prometheus-client.crt
+        -days 365
+        -md sha256
+        -batch
+        -notext
+      args:
+        creates: /data/ca/prometheus/grafana-prometheus-client.crt
+
+    - name: 校验 Grafana 客户端证书
+      ansible.builtin.command: >
+        openssl verify
+        -CAfile /data/ca/root/root.crt
+        /data/ca/prometheus/grafana-prometheus-client.crt
+      changed_when: false
